@@ -1,0 +1,132 @@
+function sendEmailOnFormSubmit(e) {
+  const itemResponses = e.response.getItemResponses();
+  
+  // --- CONFIGURATION ---
+  const PANTRIES_FILE_ID = "1Se5Ppy_VFFodrM7egS45Lvu4IgrlpO_n";
+  const VET_CARE_FILE_ID = "1Qz2EG_eRxA3PfVIr49OewC2P4J6dpeir";
+  const SN_INFO_FILE_ID = "1TwA9i5Cbe_kSxyoG8QbE8HjK6VGuorJv";
+  
+  const officeAddress = "1013 Garfield St, Oak Park, IL 60304";
+  const ccEmail = "support@animalcareleague.org";
+
+  // Question Titles
+  const nameQ = "First Name";
+  const emailQ = "email";
+  const addressQ = "Street Address";
+  const zipQ = "Zip Code";
+  const prevRecipientQ = "Have you received a Pet Care/Supply package from us before?";
+  const snStatusQ = "Are all of your pets spayed, neutered, fixed, sterilized?";
+
+  // Map responses
+  let resp = {};
+  itemResponses.forEach(item => {
+    resp[item.getItem().getTitle()] = item.getResponse();
+  });
+
+  const userName = resp[nameQ] || "Applicant";
+  const userEmail = resp[emailQ] || e.response.getRespondentEmail();
+  const userFullAddress = (resp[addressQ] || "") + " " + (resp[zipQ] || "");
+
+  // Prepare Blobs
+  const blobPantries = DriveApp.getFileById(PANTRIES_FILE_ID).getBlob();
+  const blobVetCare = DriveApp.getFileById(VET_CARE_FILE_ID).getBlob();
+  const blobSNInfo = DriveApp.getFileById(SN_INFO_FILE_ID).getBlob();
+
+  const standardAttach = [blobPantries, blobVetCare];
+  const fullAttach = [blobPantries, blobVetCare, blobSNInfo];
+
+  // --- 1. PREVIOUS RECIPIENT CHECK ---
+  if (resp[prevRecipientQ] === "Yes, I have received a package and have no additional pets") {
+    let body = "<p>Hello " + userName + ",</p>" +
+      "<p>We have received your pet care package request and will contact you within 21 days to confirm your pick up/delivery details.</p>" +
+      "<p><b>A few important things to note about our program:</b></p>" +
+      "<ul><li>Supplies requested are included in the supply package as they are available.</li>" +
+      "<li>Supply packages are typically distributed within 3 - 4 weeks of the request.</li>" +
+      "<li>Pets participating in this program are required to be spayed/neutered. If your pet is not spayed/neutered we will fulfill the first request but an agreement must be made for the pet to be fixed for further support to be offered.</li>" +
+      "<li>Pet care packages may be requested once per month, if needed. A new online order must be completed for each care pack that is desired.</li></ul>" +
+      "<p>The following documents are attached for your reference:</p>" +
+      "<ul><li>List of other pet food pantries.</li>" +
+      "<li>List of organizations that provide low cost veterinary care and/or assistance to pet parents in need.</li></ul>" +
+      "<p>If you have any questions, please email us at <a href='mailto:support@animalcareleague.org'>support@animalcareleague.org</a>.</p>";
+    
+    sendPPSP(userEmail, "PPSP - Request Received", body, standardAttach, ccEmail);
+    return;
+  }
+
+  // --- 2. DISTANCE CHECK ---
+  if (userFullAddress.trim() !== "") {
+    try {
+      const directions = Maps.newDirectionFinder()
+        .setOrigin(officeAddress).setDestination(userFullAddress)
+        .setMode(Maps.DirectionFinder.Mode.DRIVING).getDirections();
+
+      const distanceInMiles = directions.routes[0].legs[0].distance.value * 0.000621371;
+
+      if (distanceInMiles > 10) {
+        let body = "<p>Hello " + userName + ",</p>" +
+          "<p>Thank you for filling out the People and Pets support package request. Unfortunately, you reside <b>outside of our service area</b>. Our support program is small and runs on donations so we place geographic limits on where we serve.</p>" +
+          "<p>We have attached the following documents for your reference:</p>" +
+          "<ul><li>List of other pet food pantries.</li>" +
+          "<li>List of low cost veterinary care facilities and community organizations that help pet parents that need assistance.</li></ul>" +
+          "<p>We also recommend checking out <a href='https://pets.findhelp.com'>pets.findhelp.com</a>.</p>";
+        
+        sendPPSP(userEmail, "PPSP - Out of Range", body, standardAttach, ccEmail);
+        return;
+      }
+    } catch (err) { console.log("Distance error: " + err); }
+  }
+
+  // --- 3. SPAY / NEUTER CHECKS ---
+  const snAnswer = resp[snStatusQ];
+
+  if (snAnswer === "Yes, and I need to submit proof") {
+    let body = "<p>Hello " + userName + ",</p>" +
+      "<p>We have received your pet care package request. <b>Pets participating in this program are required to be spayed/neutered.</b> Please email us a copy of a spay/neuter certification for each of your pets. Upon receipt of your documents we will process your order and contact you within 21 days to confirm your pick up/delivery details.</p>" +
+      "<h3>A few important things to note:</h3>" +
+      "<ul><li>Supplies requested are included in the supply package as they are available.</li>" +
+      "<li>Supply packages are typically distributed within 3 weeks of the request.</li>" +
+      "<li>Pets participating in this program are required to be spayed/neutered. If your pet is not spayed/neutered we will fulfill the first request but an agreement must be made for the pet to be fixed for further support to be offered.</li>" +
+      "<li>Pet care packages may be requested once per month, if needed. A new online order must be completed for each care pack that is desired.</li></ul>" +
+      "<p>If you have any questions, please email us at <a href='mailto:support@animalcareleague.org'>support@animalcareleague.org</a>.</p>";
+    
+    sendPPSP(userEmail, "PPSP - Req Received - S/N cert.", body, fullAttach, ccEmail);
+
+  } else if (snAnswer === "No, but I consent to get all pets spayed / neuter" || snAnswer === "No, and I don't / can't consent") {
+    let body = "<p>Hello " + userName + ",</p>" +
+      "<p>We have received your pet care package request. <b>Pets participating in this program are required to be spayed/neutered.</b> If your pets are not fixed, you must consent to get each of your pets spayed/neutered, if ongoing support is desired. We have attached a list of organizations that provide low cost spay/neuter procedures for your reference. The Animal Care League also conducts a low cost spay/neuter clinic once per month. Please click the following link for more information on the services provided and costs: <a href='https://www.animalcareleague.org/clinic'>animalcareleague.org/clinic</a>.</p>" +
+      "<p>If you cannot consent to the program requirement at this time we will fill a one time order, if desired.</p>" +
+      "<p><b>By return email please let us know how you would like to proceed - select from below:</b></p>" +
+      "<ul><li><b>I consent</b> to get all pets in the residence spayed or neutered as soon as possible and enroll me in your pet food support program now.</li>" +
+      "<li><b>I cannot consent</b> to get my pets fixed at this time, but I would like a one time pet food request fulfilled.</li></ul>" +
+      "<h3>A few important things to note about our program:</h3>" +
+      "<ul><li>Supplies requested are included in the supply package as they are available.</li>" +
+      "<li>Supply packages are typically distributed within 3 weeks of the request.</li>" +
+      "<li>Pets participating in this program are required to be spayed/neutered. If your pet is not spayed/neutered we will fulfill the first request but an agreement must be made for the pet to be fixed for further support to be offered.</li>" +
+      "<li>Pet care packages may be requested once per month, if needed. A new online order must be completed for each care pack that is desired.</li></ul>" +
+      "<p>If you have any questions, please email us at <a href='mailto:support@animalcareleague.org'>support@animalcareleague.org</a>.</p>";
+    
+    sendPPSP(userEmail, "PPSP - Req. Received - Consent", body, fullAttach, ccEmail);
+
+  } else if (snAnswer === "Unsure") {
+    sendPPSP(userEmail, "PPSP - Req. Received - Adoption Counselor", "<p>Hello " + userName + ",</p><p>Placeholder</p>", fullAttach, ccEmail);
+  }
+}
+
+/**
+ * Helper to send email with fixed formatting/footer
+ */
+function sendPPSP(to, subject, htmlBody, attachments, cc) {
+  const footer = "<hr><p style='font-size: 12px; color: #555;'>" +
+    "<i>Receiving pet food from the Animal Care League is at the sole discretion of the recipient. The recipient understands and accepts that the Animal Care League is not legally liable for the distribution, use or consumption of this pet food. This pet food is not intended for human consumption.</i></p>" +
+    "<p><b>Pets & People Support Program Team</b><br>" +
+    "Helping to Keep Pets & People Together<br><br>" +
+    "Animal Care League<br>1011 Garfield, Oak Park, IL 60304<br>708-848-8155<br>" +
+    "<a href='http://www.animalcareleague.org'>www.animalcareleague.org</a><br>" +
+    "<i>*This program is managed by volunteers, please allow at least 48 hours to receive a response*</i></p>";
+
+  GmailApp.sendEmail(to, subject, "", {
+    cc: cc,
+    htmlBody: htmlBody + footer,
+    attachments: attachments
+  });
+}
